@@ -20,6 +20,7 @@ export type SyncErrorCode =
   | 'SUSPICIOUS_DROP'
   | 'SCHOOL_NOT_FOUND'
   | 'SCHOOL_IS_TRAINING'
+  | 'NOT_TENANT_ADMIN'
   | 'CONFIG' | 'UNAUTHORIZED' | 'FORBIDDEN' | 'RATE_LIMITED' | 'UPSTREAM' | 'TIMEOUT' | 'BAD_RESPONSE' | 'TOO_MANY_PAGES';
 
 export class StudentSyncError extends Error {
