@@ -15,9 +15,11 @@ Quy ước ánh xạ (xem thêm ghi chú trong PR):
   - Tenant:        code 'school_clinic'; tenant_id = uuid5(NS, 'tenant:school_clinic').
   - Trường:        MOCK-SCH-001 -> code 'mock-sch-001', is_training = true.
   - Điểm trường:   CampusID giữ nguyên, is_active = (Status == ACTIVE).
-  - Lớp:           GradeLevel G1..G6 -> grade_band 'primary' (tiểu học), school_year = AcademicYear.
+  - Lớp:           GradeLevel -> chương trình IB và grade_band: G1–G5 = PYP (primary),
+                   G6 = MYP (middle); school_year = AcademicYear.
   - Học sinh:      eduos_id = StudentID mock (chỉ là khoá giả, KHÔNG phải mã EduOS thật);
-                   year_group = số khối (G3 -> 3); lấy từ lớp; EnrollmentStatus ACTIVE -> status 'active'.
+                   year_group = số khối (G3 -> 3); programme = PYP/MYP theo khối; lấy từ lớp;
+                   EnrollmentStatus ACTIVE -> status 'active'.
                    Bỏ qua DateOfBirth, PrimaryGuardianID và mọi dữ liệu phụ huynh/sức khoẻ.
 
 Script dừng (exit 1) nếu số dòng trong file không khớp kỳ vọng hoặc khoá ngoại không liên kết.
@@ -35,6 +37,9 @@ TENANT_CODE = "school_clinic"
 TENANT_NAME = "School Clinic (thực tập)"
 EXPECTED = {"schools": 1, "campuses": 2, "classes": 6, "students": 20}
 GRADE_MAP = {f"G{i}": i for i in range(1, 7)}  # G1..G6 -> year_group 1..6
+# Chương trình IB theo khối: G1–G5 PYP (tiểu học), G6 MYP (trung học cơ sở). DP (G11–G12) chưa có trong mock.
+PROGRAMME_BY_GRADE = {"G1": "PYP", "G2": "PYP", "G3": "PYP", "G4": "PYP", "G5": "PYP", "G6": "MYP"}
+GRADE_BAND_BY_PROGRAMME = {"PYP": "primary", "MYP": "middle", "DP": "high"}
 ACTIVE_STATUS = {"ACTIVE": "active"}
 
 
@@ -89,7 +94,7 @@ def main(path: str) -> None:
     for c in classes:
         if c["SchoolID"] != school_key or c["CampusID"] not in campus_ids:
             sys.exit(f"Lớp {c['ClassID']} có khoá ngoại không liên kết")
-        if c["GradeLevel"] not in GRADE_MAP:
+        if c["GradeLevel"] not in PROGRAMME_BY_GRADE:
             sys.exit(f"Lớp {c['ClassID']} có GradeLevel không hỗ trợ: {c['GradeLevel']}")
     for s in students:
         if s["SchoolID"] != school_key or s["CampusID"] not in campus_ids:
@@ -133,7 +138,7 @@ def main(path: str) -> None:
         w(
             "INSERT INTO school.classes (tenant_id, class_id, school_id, campus_id, school_year, name, grade_band) VALUES "
             f"({lit(tenant_uuid)}, {lit(uid('class', c['ClassID']))}, {lit(school_uuid)}, "
-            f"{lit(uid('campus', c['CampusID']))}, {lit(c['AcademicYear'])}, {lit(c['ClassName'])}, 'primary') "
+            f"{lit(uid('campus', c['CampusID']))}, {lit(c['AcademicYear'])}, {lit(c['ClassName'])}, {lit(GRADE_BAND_BY_PROGRAMME[PROGRAMME_BY_GRADE[c['GradeLevel']]])}) "
             "ON CONFLICT (tenant_id, class_id) DO UPDATE SET school_year = EXCLUDED.school_year, "
             "name = EXCLUDED.name, grade_band = EXCLUDED.grade_band;"
         )
@@ -141,16 +146,16 @@ def main(path: str) -> None:
     for s in students:
         grade = class_by_id[s["ClassID"]]["GradeLevel"]
         w(
-            "INSERT INTO school.students (tenant_id, student_id, school_id, eduos_id, full_name, year_group, class_id, status) VALUES "
+            "INSERT INTO school.students (tenant_id, student_id, school_id, eduos_id, full_name, programme, year_group, class_id, status) VALUES "
             f"({lit(tenant_uuid)}, {lit(uid('student', s['StudentID']))}, {lit(school_uuid)}, "
-            f"{lit(s['StudentID'])}, {lit(s['DisplayName'])}, {GRADE_MAP[grade]}, "
+            f"{lit(s['StudentID'])}, {lit(s['DisplayName'])}, {lit(PROGRAMME_BY_GRADE[grade])}, {GRADE_MAP[grade]}, "
             f"{lit(uid('class', s['ClassID']))}, {lit(ACTIVE_STATUS[s['EnrollmentStatus']])}) "
             "ON CONFLICT (tenant_id, student_id) DO UPDATE SET full_name = EXCLUDED.full_name, "
-            "year_group = EXCLUDED.year_group, class_id = EXCLUDED.class_id, status = EXCLUDED.status, "
+            "programme = EXCLUDED.programme, year_group = EXCLUDED.year_group, class_id = EXCLUDED.class_id, status = EXCLUDED.status, "
             "archived_at = NULL, archived_reason = NULL, last_synced_at = now(), "
             "version = school.students.version + 1 "
-            "WHERE (school.students.full_name, school.students.year_group, school.students.class_id, school.students.status) "
-            "IS DISTINCT FROM (EXCLUDED.full_name, EXCLUDED.year_group, EXCLUDED.class_id, EXCLUDED.status);"
+            "WHERE (school.students.full_name, school.students.programme, school.students.year_group, school.students.class_id, school.students.status) "
+            "IS DISTINCT FROM (EXCLUDED.full_name, EXCLUDED.programme, EXCLUDED.year_group, EXCLUDED.class_id, EXCLUDED.status);"
         )
 
     # Kiểm tra sau nạp: nếu sai số lượng thì RAISE, transaction rollback.
