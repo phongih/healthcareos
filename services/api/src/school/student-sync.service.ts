@@ -19,6 +19,7 @@ export type SyncErrorCode =
   | 'EMPTY_SOURCE'
   | 'SUSPICIOUS_DROP'
   | 'SCHOOL_NOT_FOUND'
+  | 'SCHOOL_IS_TRAINING'
   | 'CONFIG' | 'UNAUTHORIZED' | 'FORBIDDEN' | 'RATE_LIMITED' | 'UPSTREAM' | 'TIMEOUT' | 'BAD_RESPONSE' | 'TOO_MANY_PAGES';
 
 export class StudentSyncError extends Error {
@@ -163,8 +164,14 @@ export class StudentSyncService {
 }
 
 async function requireSchool(db: TenantScopedDb, schoolId: string): Promise<void> {
-  const r = await db.query(`SELECT 1 FROM school.schools WHERE tenant_id = $1 AND school_id = $2`, [db.tenantId, schoolId]);
+  // Ép sang số nguyên (1/0) để không phụ thuộc driver: psql trả boolean dạng chuỗi 't'/'f'.
+  const r = await db.query<{ training: number | string }>(
+    `SELECT (is_training)::int AS training FROM school.schools WHERE tenant_id = $1 AND school_id = $2`,
+    [db.tenantId, schoolId],
+  );
   if (r.rowCount !== 1) throw new StudentSyncError('SCHOOL_NOT_FOUND', 'Không tìm thấy trường trong tenant này');
+  // Trường thực tập dùng dữ liệu giả: không bao giờ nhận học sinh thật từ EduOS.
+  if (Number(r.rows[0]!.training) === 1) throw new StudentSyncError('SCHOOL_IS_TRAINING', 'Trường thực tập không nhận đồng bộ từ EduOS');
 }
 
 async function countActive(db: TenantScopedDb, schoolId: string): Promise<number> {
