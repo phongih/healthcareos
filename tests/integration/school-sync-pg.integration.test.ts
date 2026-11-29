@@ -141,4 +141,29 @@ run('Đồng bộ học sinh EduOS / PostgreSQL (migration 032)', () => {
     expect((err as StudentSyncError).code).toBe('SCHOOL_NOT_FOUND');
     expect(su(`SELECT count(*) FROM school.sync_runs`)).toBe(before);
   });
+
+  it('trường thực tập (is_training = true): SCHOOL_IS_TRAINING, không gọi EduOS, không tạo nhật ký, không đổi học sinh', async () => {
+    su(`UPDATE school.schools SET is_training = true WHERE school_id = '${SCHOOL}'`);
+    try {
+      const runsBefore = su(`SELECT count(*) FROM school.sync_runs`);
+      const studentsBefore = counts();
+      source = [rec('x1'), rec('x2')];
+      const err = await sync().catch((e: unknown) => e);
+      expect((err as StudentSyncError).code).toBe('SCHOOL_IS_TRAINING');
+      expect(su(`SELECT count(*) FROM school.sync_runs`)).toBe(runsBefore);
+      expect(counts()).toBe(studentsBefore);
+    } finally {
+      su(`UPDATE school.schools SET is_training = false WHERE school_id = '${SCHOOL}'`);
+    }
+  });
+
+  it('hcos_app không được tự đặt is_training (quyền cột): bị từ chối khi INSERT hoặc UPDATE', () => {
+    expect(() =>
+      su(`SET ROLE hcos_app; UPDATE school.schools SET is_training = true WHERE school_id = '${SCHOOL}'`),
+    ).toThrow(/permission denied/);
+    expect(() =>
+      su(`SET ROLE hcos_app; INSERT INTO school.schools(tenant_id, school_id, code, name, is_training)
+          VALUES ('${TENANT}', '00000000-0000-4000-8000-0000000000c1', 'sna-x', 'X', true)`),
+    ).toThrow(/permission denied/);
+  });
 });
