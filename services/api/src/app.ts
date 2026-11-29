@@ -29,6 +29,10 @@ import { HandoverService } from './clinical/handover.service';
 import { GovernanceService } from './governance/governance.service';
 import { RetentionScheduler, RetentionService } from './governance/retention.service';
 import { NoShowJob } from './clinical/no-show.job';
+import { StudentSyncService } from './school/student-sync.service';
+import { SchoolSyncAdmin } from './school/school-sync-admin';
+import { SchoolSyncJob } from './school/school-sync-job';
+import { eduosConfigFromEnv } from './integration/eduos-students';
 import { KeycloakAdminClient, NOT_CONFIGURED } from './iam/keycloak-admin';
 import { StaffAdminService } from './iam/staff-admin.service';
 import { asTenantId } from '../../../packages/domain/src/s0-contracts';
@@ -112,6 +116,10 @@ export async function startApp(env: Readonly<Record<string, string | undefined>>
       onAccessChanged: (t) => orgScope.invalidate(asTenantId(t)),
     });
     const noShow = new NoShowJob({ pool, intervalMs: cfg.noShowIntervalSec * 1000, log });
+    // HCOS-F22: đồng bộ học sinh EduOS (02:00 giờ VN) và route quản trị tổ chức.
+    const studentSync = new StudentSyncService({ pool });
+    const schoolSyncAdmin = new SchoolSyncAdmin({ pool, sync: studentSync, config: () => eduosConfigFromEnv() });
+    const schoolSyncJob = new SchoolSyncJob({ pool, sync: studentSync, config: () => eduosConfigFromEnv(), log });
     const retentionScheduler = new RetentionScheduler({ pool, service: retention, intervalMs: cfg.retentionIntervalSec * 1000, log });
     const server = createApiServer({
       tenant: {
@@ -149,6 +157,7 @@ export async function startApp(env: Readonly<Record<string, string | undefined>>
       staffAdmin,
       platformReview: new PlatformReviewService({ pool }),
       medicalLicense: new MedicalLicenseService({ pool }),
+      schoolSync: schoolSyncAdmin,
       pii: new PiiService({ pool, audit }),
       retention,
       readiness: new PgReadinessProbe(pool, {
@@ -170,12 +179,13 @@ export async function startApp(env: Readonly<Record<string, string | undefined>>
     dispatcher.start();
     retentionScheduler.start();
     noShow.start();
+    schoolSyncJob.start();
 
     let stopping: Promise<void> | undefined;
     const stop = (): Promise<void> =>
       (stopping ??= new Promise<void>((resolve) => {
         server.close(() => {
-          Promise.all([scheduler.stop(), dispatcher.stop(), retentionScheduler.stop(), noShow.stop()])
+          Promise.all([scheduler.stop(), dispatcher.stop(), retentionScheduler.stop(), noShow.stop(), schoolSyncJob.stop()])
             .catch(() => undefined)
             .then(() => pgPool.end())
             .then(() => resolve(), () => resolve());
