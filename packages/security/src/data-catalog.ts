@@ -22,9 +22,9 @@ import { createHash } from 'node:crypto';
 
 export type RiskLevel = 1 | 2 | 3 | 4 | 5;
 export type DataCategory = 'reference' | 'internal' | 'security' | 'personal' | 'personal_sensitive' | 'financial';
-export type DataSubject = 'patient' | 'staff' | 'organization' | 'none';
-export type Steward = 'clinic_admin' | 'pharmacy_admin' | 'tenant_admin';
-export type RetentionClass = 'medical_record' | 'financial_record' | 'contact' | 'operational' | 'audit_log' | 'security' | 'reference';
+export type DataSubject = 'patient' | 'staff' | 'organization' | 'student' | 'none';
+export type Steward = 'clinic_admin' | 'pharmacy_admin' | 'tenant_admin' | 'school_nurse';
+export type RetentionClass = 'medical_record' | 'financial_record' | 'contact' | 'operational' | 'audit_log' | 'security' | 'reference' | 'student_record';
 /** Cách cột đang được lưu. 'retired' = cột bản rõ cũ: CSDL chặn ghi giá trị mới, backfill (F16) xoá giá trị cũ, sẽ DROP sau. */
 export type Storage = 'plain' | 'hashed' | 'encrypted' | 'derived' | 'retired';
 
@@ -70,11 +70,13 @@ export const RETENTION_LABEL: Readonly<Record<RetentionClass, string>> = {
   audit_log: 'Nhật ký kiểm toán — giữ để làm bằng chứng',
   security: 'Bí mật / khoá — thay khi xoay khoá, xoá khi thu hồi',
   reference: 'Danh mục — giữ khi còn dùng',
+  student_record: 'Hồ sơ học sinh — chưa có quy định riêng; EduOS giữ trọn đời, HCOS chuyển trạng thái lưu trữ, không xoá',
 };
 export const STEWARD_LABEL: Readonly<Record<Steward, string>> = {
   clinic_admin: 'Quản lý phòng khám',
   pharmacy_admin: 'Quản lý kho dược',
   tenant_admin: 'Quản trị hệ thống',
+  school_nurse: 'Y tế trường',
 };
 
 /** Tên cột gợi ý dữ liệu cá nhân hoặc nội dung tự do (có thể chứa dữ liệu cá nhân) — bắt buộc gắn nhãn riêng. */
@@ -557,6 +559,25 @@ export const DATA_CATALOG: Readonly<Record<string, TableLabel>> = {
       },
       last_error: FREE_TEXT_OPS,
     },
+  },
+
+  // ---- School Health, lớp nền (HCOS-F22, migration 032) ---------------------------
+  'school.schools': { level: 2, category: 'internal', subject: 'none', steward: 'school_nurse', retention: 'reference', purpose: 'Trường (một dòng cho mỗi tenant)' },
+  'school.campuses': { level: 1, category: 'reference', subject: 'none', steward: 'school_nurse', retention: 'reference', purpose: 'Điểm trường / cơ sở vật lý' },
+  'school.classes': { level: 1, category: 'reference', subject: 'none', steward: 'school_nurse', retention: 'reference', purpose: 'Lớp theo năm học và khối' },
+  'school.students': {
+    level: 3, category: 'personal', subject: 'student', steward: 'school_nurse', retention: 'student_record',
+    purpose: 'Học sinh đồng bộ từ EduOS (họ tên, chương trình, khối, mã ManageBac); học sinh rời trường được lưu trữ, không xoá',
+    columns: {
+      full_name: { level: 3, category: 'personal', note: 'Họ tên học sinh (trẻ em)' },
+      eduos_id: { level: 3, category: 'personal', note: 'Mã định danh của học sinh trên EduOS' },
+      managebac_id: { level: 3, category: 'personal', note: 'Mã học sinh trên ManageBac' },
+      archived_reason: { level: 2, category: 'internal', note: 'Lý do lưu trữ (rời trường / tốt nghiệp / xoá khỏi nguồn), không chứa nội dung tự do' },
+    },
+  },
+  'school.sync_runs': {
+    level: 2, category: 'internal', subject: 'none', steward: 'school_nurse', retention: 'audit_log',
+    purpose: 'Nhật ký mỗi lần đồng bộ học sinh: thời điểm, số liệu, mã lỗi (không có dữ liệu học sinh)',
   },
 };
 
