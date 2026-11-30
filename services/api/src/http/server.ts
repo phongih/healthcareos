@@ -42,6 +42,7 @@ import { buildPlatformRoutes, type PlatformReviewApi } from './platform-routes';
 import { buildLicenseRoutes, type MedicalLicenseApi } from './license-routes';
 import { buildSchoolRoutes } from './school-routes';
 import type { SchoolSyncAdmin } from '../school/school-sync-admin';
+import type { SchoolReadApi } from '../school/school-read';
 import { buildPortalAdminRoutes, type PortalAdminApi } from './portal-admin-routes';
 import { handlePortal, type PortalApi } from './portal-routes';
 import { buildPiiRoutes, type PiiApi } from './pii-routes';
@@ -111,6 +112,7 @@ export interface ApiDeps {
   readonly platformReview?: PlatformReviewApi;
   readonly medicalLicense?: MedicalLicenseApi;
   readonly schoolSync?: Pick<SchoolSyncAdmin, 'syncSchool'>;
+  readonly schoolRead?: Pick<SchoolReadApi, 'listClasses' | 'listSyncStatus'>;
   /** Tuỳ chọn: hiện dữ liệu mã hoá + quản lý khoá (/api/pii/*, /api/keys*). */
   readonly pii?: PiiApi;
   /** Bộ giới hạn tần suất cho cổng công khai (mặc định: một bộ trong bộ nhớ cho handler này). */
@@ -147,7 +149,7 @@ export function createApiHandler(deps: ApiDeps): ApiHandler {
     ...buildStaffRoutes(deps.staffAdmin),
     ...buildPlatformRoutes(deps.platformReview),
     ...buildLicenseRoutes(deps.medicalLicense),
-    ...buildSchoolRoutes(deps.schoolSync),
+    ...buildSchoolRoutes(deps.schoolSync, deps.schoolRead),
     ...(deps.pii ? buildPiiRoutes(deps.pii) : []),
   ];
   const limiter = deps.rateLimiter ?? new RateLimiter();
