@@ -7,6 +7,7 @@
 import { EduosSyncError } from '../integration/eduos-students';
 import { StudentSyncError } from '../school/student-sync.service';
 import type { SchoolSyncAdmin } from '../school/school-sync-admin';
+import type { SchoolReadApi } from '../school/school-read';
 import { requireBody, type Route, type RouteInput, type RouteResult } from './clinical-routes';
 import { HttpError, PLAIN_JSON } from './http-kernel';
 
@@ -23,9 +24,44 @@ const STATUS: Readonly<Record<string, number>> = {
 };
 const DEFAULT_UPSTREAM = 502;
 
-export function buildSchoolRoutes(api: Pick<SchoolSyncAdmin, 'syncSchool'> | undefined): readonly Route[] {
-  if (!api) return [];
+/** Chỉ đưa ra mã lỗi đã biết; lỗi khác để máy chủ trả 500. */
+function mapError(e: unknown): RouteResult {
+  if (e instanceof StudentSyncError) return json(STATUS[e.code] ?? 403, { error: e.code });
+  throw e;
+}
+
+export function buildSchoolRoutes(
+  api: Pick<SchoolSyncAdmin, 'syncSchool'> | undefined,
+  read?: Pick<SchoolReadApi, 'listClasses' | 'listSyncStatus'>,
+): readonly Route[] {
+  const out: Route[] = [];
+  if (read) {
+    out.push(
+      {
+        method: 'GET', pattern: ['api', 'school', 'classes'],
+        handler: async (input: RouteInput) => {
+          try {
+            return json(200, { data: await read.listClasses(input.ctx) });
+          } catch (e) {
+            return mapError(e);
+          }
+        },
+      },
+      {
+        method: 'GET', pattern: ['api', 'school', 'sync-status'],
+        handler: async (input: RouteInput) => {
+          try {
+            return json(200, { data: await read.listSyncStatus(input.ctx) });
+          } catch (e) {
+            return mapError(e);
+          }
+        },
+      },
+    );
+  }
+  if (!api) return out;
   return [
+    ...out,
     {
       method: 'POST', pattern: ['api', 'school', 'sync'],
       handler: async (input: RouteInput) => {

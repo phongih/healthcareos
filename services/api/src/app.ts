@@ -32,6 +32,7 @@ import { NoShowJob } from './clinical/no-show.job';
 import { StudentSyncService } from './school/student-sync.service';
 import { SchoolSyncAdmin } from './school/school-sync-admin';
 import { SchoolSyncJob } from './school/school-sync-job';
+import { SchoolReadApi } from './school/school-read';
 import { eduosConfigFromEnv } from './integration/eduos-students';
 import { KeycloakAdminClient, NOT_CONFIGURED } from './iam/keycloak-admin';
 import { StaffAdminService } from './iam/staff-admin.service';
@@ -158,6 +159,7 @@ export async function startApp(env: Readonly<Record<string, string | undefined>>
       platformReview: new PlatformReviewService({ pool }),
       medicalLicense: new MedicalLicenseService({ pool }),
       schoolSync: schoolSyncAdmin,
+      schoolRead: new SchoolReadApi({ pool }),
       pii: new PiiService({ pool, audit }),
       retention,
       readiness: new PgReadinessProbe(pool, {
